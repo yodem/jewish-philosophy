@@ -4,6 +4,7 @@ import CommentHeader from "./CommentHeader";
 import CommentContent from "./CommentContent";
 import ThreadItem from "./ThreadItem";
 import CommentForm from "./CommentForm";
+import { dedupeById } from "@/lib/form-helpers";
 import ContentChip from "@/components/shared/ContentChip";
 
 interface CommentItemProps {
@@ -28,7 +29,8 @@ export default function CommentItem({
   onThreadAdded
 }: CommentItemProps) {
   const isReplyActive = replyingTo === comment.slug;
-  
+  const threads = dedupeById(comment.threads);
+
   
   return (
     <div className="space-y-4">
@@ -100,9 +102,9 @@ export default function CommentItem({
       </div>
       
       {/* Render threads */}
-      {comment.threads && comment.threads.length > 0 && (
+      {threads.length > 0 && (
         <div className="mr-8 space-y-3">
-          {comment.threads.map((thread) => (
+          {threads.map((thread) => (
             <ThreadItem
               key={thread.id}
               parentComment={comment.slug}

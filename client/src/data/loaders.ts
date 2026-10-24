@@ -506,7 +506,7 @@ export async function getResponsaBySlug(slug: string) {
   return res.data[0];
 }
 
-export async function createComment(data: { answer: string; answerer: string; responsaSlug?: string; blogSlug?: string }) {
+export async function createComment(data: { answer: string; answerer: string; responsaSlug?: string; blogSlug?: string; submissionKey?: string }) {
   const path = "/api/comments";
   const url = new URL(path, BASE_URL);
   
@@ -518,7 +518,7 @@ export async function createComment(data: { answer: string; answerer: string; re
   return result;
 }
 
-export async function createThread(data: { answer: string; answerer: string; parentCommentSlug: string; responsaSlug?: string; blogSlug?: string }) {
+export async function createThread(data: { answer: string; answerer: string; parentCommentSlug: string; responsaSlug?: string; blogSlug?: string; submissionKey?: string }) {
   const path = "/api/threads";
   const url = new URL(path, BASE_URL);
 
