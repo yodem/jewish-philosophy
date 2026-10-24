@@ -38,7 +38,8 @@ export default factories.createCoreController('api::responsa.responsa', ({ strap
       if (duplicate) {
         // Duplicate submission: return the existing record, skip re-sending the email.
         // (db.query rows are bare records, super.create() results are already { data })
-        return record?.data ? record : { data: record };
+        if (record?.data) return record;
+        return this.transformResponse(await this.sanitizeOutput(record, ctx));
       }
       response = record;
     } else {

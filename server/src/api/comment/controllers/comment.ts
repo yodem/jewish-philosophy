@@ -136,7 +136,7 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
 
       if (duplicate) {
         // Duplicate submission: return the existing record, send no second notification.
-        return { data: comment };
+        return this.transformResponse(await this.sanitizeOutput(comment, ctx));
       }
 
       // Notification emails are sent in the background: awaiting SMTP here made the request slow
@@ -188,7 +188,8 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
 
       })().catch((error) => console.error('Comment notification failed:', error instanceof Error ? error.message : error));
 
-      return { data: comment };
+      // sanitizeOutput strips private attributes (submissionKey) from the entityService result.
+      return this.transformResponse(await this.sanitizeOutput(comment, ctx));
     } catch (error) {
       console.error('Error creating comment:', error instanceof Error ? error.message : error);
       throw error;

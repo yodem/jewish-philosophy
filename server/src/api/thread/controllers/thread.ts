@@ -103,7 +103,7 @@ export default factories.createCoreController('api::thread.thread', ({ strapi })
         threadData = { ...threadData, blog: contentData.id, blogSlug };
       }
 
-      const populate = {
+      const populate: any = {
         parentComment: {
           fields: ['answerer', 'slug']
         }
@@ -141,7 +141,8 @@ export default factories.createCoreController('api::thread.thread', ({ strapi })
           }),
       });
 
-      return { data: thread };
+      // sanitizeOutput strips private attributes (submissionKey) from the entityService result.
+      return this.transformResponse(await this.sanitizeOutput(thread, ctx));
     } catch (error) {
       console.error('Error creating thread:', error instanceof Error ? error.message : error);
       throw error;
