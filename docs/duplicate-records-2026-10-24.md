@@ -4,7 +4,7 @@ Read-only analysis of the cached Strapi pages (`~/dev/shalom/data/raw/strapi/{co
 
 A group = identical body, same author and same parent, found more than once. The earliest record is the one to **keep**; the others are the **extra copies** (candidates for deletion, by `documentId` in the Strapi admin). No names or emails are listed.
 
-Totals: 13 groups (10 comment, 1 thread, 2 responsa), 17 extra copies. Copies were created 0.5 to 3.6 s after the original, between 2026-01-04 and 2026-07-13; none later (the 10 s server guard, commit 2bce613, was authored 2026-07-03 and merged afterwards).
+Totals: 13 groups (10 comment, 1 thread, 2 responsa), 17 extra copies. Copies were created 0.5 to 12.0 s after the original (one 12 s gap is longer than the later 10 s guard window), between 2026-01-04 and 2026-07-13; none later (the 10 s server guard, commit 2bce613, was authored 2026-07-03 and merged afterwards).
 
 ## Comments (10 groups, 890 cached records)
 
