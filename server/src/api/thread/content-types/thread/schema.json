@@ -68,6 +68,11 @@
       "type": "relation",
       "relation": "manyToMany",
       "target": "api::responsa.responsa"
+    },
+    "submissionKey": {
+      "type": "string",
+      "private": true,
+      "configurable": false
     }
   }
 }

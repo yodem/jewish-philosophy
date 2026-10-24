@@ -61,6 +61,11 @@
       "type": "integer",
       "default": 0,
       "min": 0
+    },
+    "submissionKey": {
+      "type": "string",
+      "private": true,
+      "configurable": false
     }
   }
 }

@@ -3,6 +3,7 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { contentKeyOf, createOnce } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::responsa.responsa', ({ strapi }) => ({
   async create(ctx) {
@@ -11,29 +12,42 @@ export default factories.createCoreController('api::responsa.responsa', ({ strap
       ctx.query.status = 'published';
     }
 
-    // Guard against double-submission: if an identical responsa was created in the
-    // last 10 seconds, return it instead of inserting a duplicate.
+    // Idempotent create: concurrent duplicates, retries with the same key and identical content
+    // within 30 s all resolve to the first record (see utils/submission-guard).
     const incoming = ctx.request?.body?.data;
+    let response: any;
     if (incoming?.questioneer && incoming?.title && incoming?.content) {
-      const tenSecondsAgo = new Date(Date.now() - 10000);
-      const duplicate = await strapi.db.query('api::responsa.responsa').findOne({
-        where: {
-          questioneer: incoming.questioneer,
-          title: incoming.title,
-          content: incoming.content,
-          createdAt: { $gt: tenSecondsAgo },
-        },
+      const { record, duplicate } = await createOnce<any>({
+        scope: 'responsa',
+        submissionKey: incoming.submissionKey,
+        contentKey: contentKeyOf([incoming.questioneer, incoming.title, incoming.content]),
+        findByKey: (key) =>
+          strapi.db.query('api::responsa.responsa').findOne({ where: { submissionKey: key } }),
+        findRecentByContent: (since) =>
+          strapi.db.query('api::responsa.responsa').findOne({
+            where: {
+              questioneer: incoming.questioneer,
+              title: incoming.title,
+              content: incoming.content,
+              createdAt: { $gt: since },
+            },
+          }),
+        create: () => super.create(ctx),
       });
 
       if (duplicate) {
-        // Duplicate submission — return the existing record, skip re-sending the email.
-        return { data: duplicate };
+        // Duplicate submission: return the existing record, skip re-sending the email.
+        // (db.query rows are bare records, super.create() results are already { data })
+        return record?.data ? record : { data: record };
       }
+      response = record;
+    } else {
+      response = await super.create(ctx);
     }
 
-    // Call the default create method first
-    const response = await super.create(ctx);
-
+    // Confirmation email runs in the background: awaiting SMTP made the request slow enough for
+    // clients to time out and retry.
+    void (async () => {
     try {
       // Get the created responsa with its data
       const responsa = response.data;
@@ -58,6 +72,7 @@ export default factories.createCoreController('api::responsa.responsa', ({ strap
       console.error('Failed to send question confirmation email:', error instanceof Error ? error.message : error);
       // Don't fail the question creation if email fails
     }
+    })();
 
     return response;
   },

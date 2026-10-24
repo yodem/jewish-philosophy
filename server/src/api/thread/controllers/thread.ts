@@ -3,11 +3,12 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { contentKeyOf, createOnce } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::thread.thread', ({ strapi }) => ({
   async create(ctx) {
     try {
-      const { answer, answerer, parentCommentSlug, responsaSlug, blogSlug } = ctx.request.body.data;
+      const { answer, answerer, parentCommentSlug, responsaSlug, blogSlug, submissionKey } = ctx.request.body.data;
 
       // Validate required fields
       if (!parentCommentSlug) {
@@ -20,22 +21,6 @@ export default factories.createCoreController('api::thread.thread', ({ strapi })
 
       if (responsaSlug && blogSlug) {
         return ctx.badRequest('Cannot specify both responsaSlug and blogSlug');
-      }
-
-      // Guard against double-submission: if an identical thread was created in the
-      // last 10 seconds, return it instead of inserting a duplicate.
-      const tenSecondsAgo = new Date(Date.now() - 10000);
-      const existingThreads = await strapi.entityService.findMany('api::thread.thread', {
-        filters: {
-          parentCommentSlug,
-          answerer,
-          answer,
-          createdAt: { $gt: tenSecondsAgo },
-        },
-      }) as any[];
-
-      if (existingThreads && existingThreads.length > 0) {
-        return { data: existingThreads[0] };
       }
 
       // Generate slug from answerer
@@ -118,13 +103,42 @@ export default factories.createCoreController('api::thread.thread', ({ strapi })
         threadData = { ...threadData, blog: contentData.id, blogSlug };
       }
 
-      const thread = await strapi.entityService.create('api::thread.thread', {
-        data: threadData,
-        populate: {
-          parentComment: {
-            fields: ['answerer', 'slug']
-          }
+      const populate = {
+        parentComment: {
+          fields: ['answerer', 'slug']
         }
+      };
+
+      // Idempotent create: concurrent duplicates, retries with the same key and identical
+      // content within 30 s all resolve to the first record (see utils/submission-guard).
+      const { record: thread } = await createOnce<any>({
+        scope: 'thread',
+        submissionKey,
+        contentKey: contentKeyOf([parentCommentSlug, answerer, answer]),
+        findByKey: async (key) => {
+          const found = await strapi.entityService.findMany('api::thread.thread', {
+            filters: { submissionKey: key },
+            populate,
+          }) as any[];
+          return found?.[0] ?? null;
+        },
+        findRecentByContent: async (since) => {
+          const found = await strapi.entityService.findMany('api::thread.thread', {
+            filters: {
+              parentCommentSlug,
+              answerer,
+              answer,
+              createdAt: { $gt: since },
+            },
+            populate,
+          }) as any[];
+          return found?.[0] ?? null;
+        },
+        create: () =>
+          strapi.entityService.create('api::thread.thread', {
+            data: { ...threadData, ...(submissionKey ? { submissionKey } : {}) } as any,
+            populate,
+          }),
       });
 
       return { data: thread };
