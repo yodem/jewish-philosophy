@@ -3,12 +3,13 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { parseSlug } from '../../../utils/input-guard';
 import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::comment.comment', ({ strapi }) => ({
   async create(ctx) {
     try {
-      const { answer, answerer, responsaSlug, blogSlug, submissionKey: rawKey } = ctx.request.body.data;
+      const { answer, answerer, submissionKey: rawKey } = ctx.request.body.data;
 
       // Validate input at the boundary: a non-string value would reach the ORM as a filter operator.
       const parsedKey = parseSubmissionKey(rawKey);
@@ -17,6 +18,11 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
         return ctx.badRequest('answer and answerer must be strings');
       }
       const submissionKey = parsedKey.key;
+      const parsedResponsaSlug = parseSlug(ctx.request.body.data.responsaSlug);
+      const parsedBlogSlug = parseSlug(ctx.request.body.data.blogSlug);
+      if (!parsedResponsaSlug.ok || !parsedBlogSlug.ok) return ctx.badRequest('Invalid responsaSlug or blogSlug');
+      const responsaSlug = parsedResponsaSlug.slug;
+      const blogSlug = parsedBlogSlug.slug;
 
       // Validate that either responsaSlug or blogSlug is provided, but not both
       if (!responsaSlug && !blogSlug) {

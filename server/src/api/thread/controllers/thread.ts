@@ -3,20 +3,31 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { parseSlug } from '../../../utils/input-guard';
 import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::thread.thread', ({ strapi }) => ({
   async create(ctx) {
     try {
-      const { answer, answerer, parentCommentSlug, responsaSlug, blogSlug, submissionKey: rawKey } = ctx.request.body.data;
+      const { answer, answerer, submissionKey: rawKey } = ctx.request.body.data;
 
       // Validate input at the boundary: a non-string value would reach the ORM as a filter operator.
       const parsedKey = parseSubmissionKey(rawKey);
       if (!parsedKey.ok) return ctx.badRequest('Invalid submissionKey');
-      if (typeof answer !== 'string' || typeof answerer !== 'string' || (parentCommentSlug && typeof parentCommentSlug !== 'string')) {
-        return ctx.badRequest('answer, answerer and parentCommentSlug must be strings');
+      if (typeof answer !== 'string' || typeof answerer !== 'string') {
+        return ctx.badRequest('answer and answerer must be strings');
       }
       const submissionKey = parsedKey.key;
+      const body = ctx.request.body.data;
+      const parsedParent = parseSlug(body.parentCommentSlug);
+      const parsedResponsaSlug = parseSlug(body.responsaSlug);
+      const parsedBlogSlug = parseSlug(body.blogSlug);
+      if (!parsedParent.ok || !parsedResponsaSlug.ok || !parsedBlogSlug.ok) {
+        return ctx.badRequest('Invalid parentCommentSlug, responsaSlug or blogSlug');
+      }
+      const parentCommentSlug = parsedParent.slug;
+      const responsaSlug = parsedResponsaSlug.slug;
+      const blogSlug = parsedBlogSlug.slug;
 
       // Validate required fields
       if (!parentCommentSlug) {
