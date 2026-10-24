@@ -9,6 +9,7 @@ let state;
 function reset() {
   state = {
     createDelayMs: 0,
+    failCreates: 0, // next N create POSTs answer 500 (after being recorded)
     requests: [], // {method, path, body}
     comments: [],
     nextId: 100,
@@ -73,6 +74,10 @@ http
     if (req.method === "POST") {
       state.requests.push({ method: "POST", path, body });
       if (CREATE_DELAY_MS()) await new Promise((r) => setTimeout(r, CREATE_DELAY_MS()));
+      if (state.failCreates > 0 && /^\/api\/(comments|threads|responsas)$/.test(path)) {
+        state.failCreates--;
+        return send(res, 500, { error: { status: 500, name: "InternalServerError", message: "boom" } });
+      }
       if (path === "/api/comments" || path === "/api/threads") {
         const d = body?.data || {};
         const rec = {

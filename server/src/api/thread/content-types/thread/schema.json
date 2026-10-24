@@ -72,6 +72,12 @@
     "submissionKey": {
       "type": "string",
       "private": true,
+      "unique": true,
+      "configurable": false
+    },
+    "submissionHash": {
+      "type": "string",
+      "private": true,
       "configurable": false
     }
   }

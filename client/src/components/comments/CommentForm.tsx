@@ -52,8 +52,8 @@ export default function CommentForm({
   const lastHandledStateRef = useRef<typeof state | null>(null);
   const { enqueueSnackbar } = useSnackbar();
   const uid = useId();
-  const submissionKey = useSubmissionKey(state);
-  const handleSubmit = useSubmitGuard(isPending, state);
+  const [submissionKey, setSubmissionKey] = useSubmissionKey(state);
+  const handleSubmit = useSubmitGuard(isPending, state, setSubmissionKey);
   useFocusFirstInvalid(formRef, state);
 
   // Handle successful comment submission. Keyed on the state object, not the message text:

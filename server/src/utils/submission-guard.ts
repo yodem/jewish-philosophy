@@ -1,29 +1,74 @@
 /**
  * Idempotent create for user submissions (comments, threads, questions).
  *
- * Three layers, cheapest first:
- *  1. in-flight map: a concurrent identical submission awaits the first one (closes the
- *     check-then-insert race of a plain "find then create" guard);
- *  2. idempotency key: the client sends one uuid per logical submission and reuses it when the
- *     user retries after a timeout/error, so a retry returns the stored record even long after
- *     the content window;
- *  3. content window: identical body + answerer + parent created in the last 30 s.
+ * Semantics (decided explicitly):
+ *  - A request WITH an idempotency key (uuid-like, validated by parseSubmissionKey) is identified
+ *    by that key alone. The key is bound to a hash of its payload:
+ *      same key + same payload      -> the stored record (duplicate, nothing created)
+ *      same key + different payload -> KeyConflictError (HTTP 409); clients rotate the key when
+ *                                      the content changes
+ *      new key                      -> always a new submission, even when the content equals a
+ *                                      recent one (the user may legitimately post the same text
+ *                                      twice). Because every accepted key owns its record, a later
+ *                                      retry of that key can never create a second one.
+ *  - A request WITHOUT a key (legacy client / direct API) falls back to the content window:
+ *    identical body + author + parent within 30 s returns the existing record.
+ *  - Concurrency: an in-process lock per key (or per content for keyless requests) serialises
+ *    overlapping requests; waiters re-acquire the lock if the first attempt failed, so a failure
+ *    never produces two creates. Across processes the unique `submissionKey` column is the
+ *    arbiter: a unique violation on create is resolved to "return the existing record".
  *
- * Plain erasable TypeScript on purpose: it is unit-tested with `node --test` (see ../../tests).
+ * Plain erasable TypeScript on purpose: it is unit-tested with `node --import tsx --test`.
  */
+import { createHash } from 'node:crypto';
 
 export const DEDUPE_WINDOW_MS = 30_000;
+const KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+export class KeyConflictError extends Error {
+  constructor() {
+    super('submissionKey was already used with a different payload');
+    this.name = 'KeyConflictError';
+  }
+}
+
+/** undefined/null -> no key; valid string -> key; anything else (objects, operators, long strings) -> invalid. */
+export function parseSubmissionKey(raw: unknown): { ok: true; key?: string } | { ok: false } {
+  if (raw === undefined || raw === null || raw === '') return { ok: true };
+  if (typeof raw === 'string' && KEY_PATTERN.test(raw)) return { ok: true, key: raw };
+  return { ok: false };
+}
+
+export function contentKeyOf(parts: Array<string | number | null | undefined>): string {
+  return JSON.stringify(parts.map((p) => (p === undefined || p === null ? null : String(p))));
+}
+
+export function hashOf(contentKey: string): string {
+  return createHash('sha256').update(contentKey).digest('hex');
+}
+
+export function isUniqueViolation(error: unknown): boolean {
+  const text = `${(error as any)?.code ?? ''} ${(error as any)?.message ?? ''} ${(error as any)?.details?.errors?.map?.((e: any) => e?.message).join(' ') ?? ''}`;
+  return /unique|duplicate key|SQLITE_CONSTRAINT|23505|must be unique/i.test(text);
+}
+
+export interface StoredByKey<T> {
+  record: T;
+  /** payload hash stored with the key */
+  hash?: string | null;
+}
 
 export interface GuardOptions<T> {
   /** Content type, namespaces the locks ("comment" | "thread" | "responsa"). */
   scope: string;
-  /** Client idempotency key (uuid) or undefined for old clients. */
+  /** Validated idempotency key or undefined. */
   submissionKey?: string | null;
-  /** Stable string identifying "the same submission" by content (body + author + parent). */
+  /** Stable string identifying the payload (body + author + parent). */
   contentKey: string;
-  findByKey: (submissionKey: string) => Promise<T | null | undefined>;
+  findByKey: (submissionKey: string) => Promise<StoredByKey<T> | null | undefined>;
   findRecentByContent: (since: Date) => Promise<T | null | undefined>;
-  create: () => Promise<T>;
+  /** Receives the payload hash so it can be stored with the key. */
+  create: (hash: string) => Promise<T>;
   now?: () => number;
 }
 
@@ -33,41 +78,64 @@ export interface GuardResult<T> {
   duplicate: boolean;
 }
 
-const inFlight = new Map<string, Promise<GuardResult<unknown>>>();
-
-export function contentKeyOf(parts: Array<string | number | null | undefined>): string {
-  return JSON.stringify(parts.map((p) => (p === undefined || p === null ? null : String(p))));
+interface Running {
+  hash: string;
+  promise: Promise<GuardResult<unknown>>;
 }
+const inFlight = new Map<string, Running>();
 
 export async function createOnce<T>(options: GuardOptions<T>): Promise<GuardResult<T>> {
   const { scope, submissionKey, contentKey, findByKey, findRecentByContent, create } = options;
   const now = options.now ?? Date.now;
-  const lock = `${scope}:${contentKey}`;
+  const hash = hashOf(contentKey);
+  const lock = submissionKey ? `${scope}:key:${submissionKey}` : `${scope}:content:${hash}`;
 
-  const running = inFlight.get(lock);
-  if (running) {
+  // Wait for an overlapping attempt; if it failed, loop and re-acquire (never fall through
+  // independently with other waiters). No await between the final get() and set() below.
+  for (;;) {
+    const running = inFlight.get(lock);
+    if (!running) break;
     try {
-      const first = (await running) as GuardResult<T>;
+      const first = (await running.promise) as GuardResult<T>;
+      if (submissionKey && running.hash !== hash) throw new KeyConflictError();
       return { record: first.record, duplicate: true };
-    } catch {
-      // The first attempt failed; fall through and try ourselves.
+    } catch (error) {
+      if (error instanceof KeyConflictError) throw error;
+      // first attempt failed: re-check the lock
     }
   }
 
+  const resolveByKey = async (key: string): Promise<GuardResult<T> | null> => {
+    const stored = await findByKey(key);
+    if (!stored) return null;
+    if (stored.hash && stored.hash !== hash) throw new KeyConflictError();
+    return { record: stored.record, duplicate: true };
+  };
+
   const attempt = (async (): Promise<GuardResult<T>> => {
     if (submissionKey) {
-      const byKey = await findByKey(submissionKey);
-      if (byKey) return { record: byKey, duplicate: true };
+      const existing = await resolveByKey(submissionKey);
+      if (existing) return existing;
+    } else {
+      const recent = await findRecentByContent(new Date(now() - DEDUPE_WINDOW_MS));
+      if (recent) return { record: recent, duplicate: true };
     }
-    const recent = await findRecentByContent(new Date(now() - DEDUPE_WINDOW_MS));
-    if (recent) return { record: recent, duplicate: true };
-    return { record: await create(), duplicate: false };
+    try {
+      return { record: await create(hash), duplicate: false };
+    } catch (error) {
+      // Another process won the unique(submissionKey) race: return its record.
+      if (submissionKey && isUniqueViolation(error)) {
+        const existing = await resolveByKey(submissionKey);
+        if (existing) return existing;
+      }
+      throw error;
+    }
   })();
 
-  inFlight.set(lock, attempt);
+  inFlight.set(lock, { hash, promise: attempt });
   try {
     return await attempt;
   } finally {
-    if (inFlight.get(lock) === attempt) inFlight.delete(lock);
+    if (inFlight.get(lock)?.promise === attempt) inFlight.delete(lock);
   }
 }

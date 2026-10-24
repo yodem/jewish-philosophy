@@ -3,7 +3,7 @@
  */
 
 import { factories } from '@strapi/strapi';
-import { contentKeyOf, createOnce } from '../../../utils/submission-guard';
+import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::responsa.responsa', ({ strapi }) => ({
   async create(ctx) {
@@ -15,33 +15,59 @@ export default factories.createCoreController('api::responsa.responsa', ({ strap
     // Idempotent create: concurrent duplicates, retries with the same key and identical content
     // within 30 s all resolve to the first record (see utils/submission-guard).
     const incoming = ctx.request?.body?.data;
+
+    // Validate input at the boundary: a non-string value would reach the ORM as a filter operator.
+    const parsedKey = parseSubmissionKey(incoming?.submissionKey);
+    if (!parsedKey.ok) return ctx.badRequest('Invalid submissionKey');
+    const submissionKey = parsedKey.key;
+    if (incoming) {
+      for (const field of ['questioneer', 'title', 'content']) {
+        if (incoming[field] !== undefined && typeof incoming[field] !== 'string') {
+          return ctx.badRequest(`${field} must be a string`);
+        }
+      }
+      // The hash is server-computed; never trust a client-sent one.
+      delete incoming.submissionHash;
+      if (!submissionKey) delete incoming.submissionKey;
+    }
+
     let response: any;
     if (incoming?.questioneer && incoming?.title && incoming?.content) {
-      const { record, duplicate } = await createOnce<any>({
-        scope: 'responsa',
-        submissionKey: incoming.submissionKey,
-        contentKey: contentKeyOf([incoming.questioneer, incoming.title, incoming.content]),
-        findByKey: (key) =>
-          strapi.db.query('api::responsa.responsa').findOne({ where: { submissionKey: key } }),
-        findRecentByContent: (since) =>
-          strapi.db.query('api::responsa.responsa').findOne({
-            where: {
-              questioneer: incoming.questioneer,
-              title: incoming.title,
-              content: incoming.content,
-              createdAt: { $gt: since },
-            },
-          }),
-        create: () => super.create(ctx),
-      });
+      try {
+        const { record, duplicate } = await createOnce<any>({
+          scope: 'responsa',
+          submissionKey,
+          contentKey: contentKeyOf([incoming.questioneer, incoming.title, incoming.content]),
+          findByKey: async (key) => {
+            const row = await strapi.db.query('api::responsa.responsa').findOne({ where: { submissionKey: key } });
+            return row ? { record: row, hash: row.submissionHash } : null;
+          },
+          findRecentByContent: (since) =>
+            strapi.db.query('api::responsa.responsa').findOne({
+              where: {
+                questioneer: incoming.questioneer,
+                title: incoming.title,
+                content: incoming.content,
+                createdAt: { $gt: since },
+              },
+            }),
+          create: (hash) => {
+            if (submissionKey) incoming.submissionHash = hash;
+            return super.create(ctx);
+          },
+        });
 
-      if (duplicate) {
-        // Duplicate submission: return the existing record, skip re-sending the email.
-        // (db.query rows are bare records, super.create() results are already { data })
-        if (record?.data) return record;
-        return this.transformResponse(await this.sanitizeOutput(record, ctx));
+        if (duplicate) {
+          // Duplicate submission: return the existing record, skip re-sending the email.
+          // (db.query rows are bare records, super.create() results are already { data })
+          if (record?.data) return record;
+          return this.transformResponse(await this.sanitizeOutput(record, ctx));
+        }
+        response = record;
+      } catch (error) {
+        if (error instanceof KeyConflictError) return ctx.conflict(error.message);
+        throw error;
       }
-      response = record;
     } else {
       response = await super.create(ctx);
     }

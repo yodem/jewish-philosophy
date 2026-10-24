@@ -57,8 +57,8 @@ function QuestionFormInner() {
   const formRef = useRef<HTMLFormElement>(null);
   const uid = useId();
   const { enqueueSnackbar } = useSnackbar();
-  const submissionKey = useSubmissionKey(state);
-  const handleSubmit = useSubmitGuard(isPending, state);
+  const [submissionKey, setSubmissionKey] = useSubmissionKey(state);
+  const handleSubmit = useSubmitGuard(isPending, state, setSubmissionKey);
   useFocusFirstInvalid(formRef, state);
   const values = state === baselineState ? undefined : state.values;
   const errors = state.zodErrors;

@@ -557,7 +557,10 @@ export interface ApiCommentComment extends Struct.CollectionTypeSchema {
     >;
     responsaSlug: Schema.Attribute.String;
     slug: Schema.Attribute.UID<'answerer'> & Schema.Attribute.Required;
-    submissionKey: Schema.Attribute.String & Schema.Attribute.Private;
+    submissionHash: Schema.Attribute.String & Schema.Attribute.Private;
+    submissionKey: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.Unique;
     threads: Schema.Attribute.Relation<'oneToMany', 'api::thread.thread'>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
@@ -831,7 +834,10 @@ export interface ApiResponsaResponsa extends Struct.CollectionTypeSchema {
     questioneer: Schema.Attribute.String & Schema.Attribute.Required;
     questioneerEmail: Schema.Attribute.Email;
     slug: Schema.Attribute.UID<'title'> & Schema.Attribute.Required;
-    submissionKey: Schema.Attribute.String & Schema.Attribute.Private;
+    submissionHash: Schema.Attribute.String & Schema.Attribute.Private;
+    submissionKey: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.Unique;
     threads: Schema.Attribute.Relation<'oneToMany', 'api::thread.thread'>;
     title: Schema.Attribute.String & Schema.Attribute.Required;
     updatedAt: Schema.Attribute.DateTime;
@@ -929,7 +935,10 @@ export interface ApiThreadThread extends Struct.CollectionTypeSchema {
     >;
     responsaSlug: Schema.Attribute.String;
     slug: Schema.Attribute.UID<'answerer'> & Schema.Attribute.Required;
-    submissionKey: Schema.Attribute.String & Schema.Attribute.Private;
+    submissionHash: Schema.Attribute.String & Schema.Attribute.Private;
+    submissionKey: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.Unique;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;

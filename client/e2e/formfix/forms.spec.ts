@@ -97,6 +97,27 @@ test.describe("comment form", () => {
     expect(sent[0].body.data.submissionKey).not.toEqual(sent[1].body.data.submissionKey);
   });
 
+  test("a retry after a failed submit reuses the key; editing the content rotates it", async ({ page }) => {
+    await mock("/__config", { failCreates: 2 });
+    await gotoResponsa(page);
+    await page.locator("#answerer").fill("דוד");
+    await page.locator("#answer").fill("תוכן מקורי");
+    const submit = page.getByRole("button", { name: "שלחו תשובה" });
+    await submit.click();
+    await expect.poll(async () => (await posts("/api/comments")).length).toBe(1);
+    await expect(submit).toBeEnabled();
+    await submit.click(); // same content: same key
+    await expect.poll(async () => (await posts("/api/comments")).length).toBe(2);
+    await expect(submit).toBeEnabled();
+    await page.locator("#answer").fill("תוכן ערוך"); // edited content: new key
+    await submit.click();
+    await expect.poll(async () => (await posts("/api/comments")).length).toBe(3);
+    const keys = (await posts("/api/comments")).map((r) => r.body.data.submissionKey);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[2]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   test("double-click submit sends exactly one request", async ({ page }) => {
     await mock("/__config", { createDelayMs: 1500 });
     await gotoResponsa(page);

@@ -3,12 +3,20 @@
  */
 
 import { factories } from '@strapi/strapi';
-import { contentKeyOf, createOnce } from '../../../utils/submission-guard';
+import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::comment.comment', ({ strapi }) => ({
   async create(ctx) {
     try {
-      const { answer, answerer, responsaSlug, blogSlug, submissionKey } = ctx.request.body.data;
+      const { answer, answerer, responsaSlug, blogSlug, submissionKey: rawKey } = ctx.request.body.data;
+
+      // Validate input at the boundary: a non-string value would reach the ORM as a filter operator.
+      const parsedKey = parseSubmissionKey(rawKey);
+      if (!parsedKey.ok) return ctx.badRequest('Invalid submissionKey');
+      if (typeof answer !== 'string' || typeof answerer !== 'string') {
+        return ctx.badRequest('answer and answerer must be strings');
+      }
+      const submissionKey = parsedKey.key;
 
       // Validate that either responsaSlug or blogSlug is provided, but not both
       if (!responsaSlug && !blogSlug) {
@@ -113,7 +121,7 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
             filters: { submissionKey: key },
             populate: populateData,
           }) as any[];
-          return found?.[0] ?? null;
+          return found?.[0] ? { record: found[0], hash: found[0].submissionHash } : null;
         },
         findRecentByContent: async (since) => {
           const found = await strapi.entityService.findMany('api::comment.comment', {
@@ -127,9 +135,9 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
           }) as any[];
           return found?.[0] ?? null;
         },
-        create: () =>
+        create: (hash) =>
           strapi.entityService.create('api::comment.comment', {
-            data: { ...commentData, ...(submissionKey ? { submissionKey } : {}) } as any,
+            data: { ...commentData, ...(submissionKey ? { submissionKey, submissionHash: hash } : {}) } as any,
             populate: populateData,
           }),
       });
@@ -191,6 +199,7 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
       // sanitizeOutput strips private attributes (submissionKey) from the entityService result.
       return this.transformResponse(await this.sanitizeOutput(comment, ctx));
     } catch (error) {
+      if (error instanceof KeyConflictError) return ctx.conflict(error.message);
       console.error('Error creating comment:', error instanceof Error ? error.message : error);
       throw error;
     }
