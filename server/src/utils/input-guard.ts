@@ -13,3 +13,8 @@ export function parseSlug(raw: unknown): { ok: true; slug?: string } | { ok: fal
   if (typeof raw === 'string' && SLUG_PATTERN.test(raw)) return { ok: true, slug: raw };
   return { ok: false };
 }
+
+/** The view-count response exposes the count only: the row also holds private submissionKey/submissionHash. */
+export function viewsOnly(row: { views?: number | null } | null | undefined): { views: number } {
+  return { views: Number(row?.views ?? 0) };
+}

@@ -3,6 +3,7 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { viewsOnly } from '../../../utils/input-guard';
 import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::responsa.responsa', ({ strapi }) => ({
@@ -123,7 +124,7 @@ export default factories.createCoreController('api::responsa.responsa', ({ strap
         },
       });
 
-      return ctx.send({ message: "View count updated", data: updatedResponsa });
+      return ctx.send({ message: "View count updated", data: viewsOnly(updatedResponsa) });
     } catch (error) {
       console.error("Error updating view count:", error);
       return ctx.badRequest("Failed to update view count");
