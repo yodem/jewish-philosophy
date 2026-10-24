@@ -47,6 +47,11 @@ export function useSubmitGuard(isPending: boolean, state: unknown) {
       return;
     }
     inFlight.current = true;
+    // The key is filled by an effect after hydration; a very fast submit could beat it.
+    const keyInput = event.currentTarget.elements.namedItem("submissionKey");
+    if (keyInput instanceof HTMLInputElement && !keyInput.value) {
+      keyInput.value = newSubmissionKey();
+    }
   }, []);
 }
 
