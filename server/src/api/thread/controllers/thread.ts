@@ -3,11 +3,31 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { parseSlug } from '../../../utils/input-guard';
+import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::thread.thread', ({ strapi }) => ({
   async create(ctx) {
     try {
-      const { answer, answerer, parentCommentSlug, responsaSlug, blogSlug } = ctx.request.body.data;
+      const { answer, answerer, submissionKey: rawKey } = ctx.request.body.data;
+
+      // Validate input at the boundary: a non-string value would reach the ORM as a filter operator.
+      const parsedKey = parseSubmissionKey(rawKey);
+      if (!parsedKey.ok) return ctx.badRequest('Invalid submissionKey');
+      if (typeof answer !== 'string' || typeof answerer !== 'string') {
+        return ctx.badRequest('answer and answerer must be strings');
+      }
+      const submissionKey = parsedKey.key;
+      const body = ctx.request.body.data;
+      const parsedParent = parseSlug(body.parentCommentSlug);
+      const parsedResponsaSlug = parseSlug(body.responsaSlug);
+      const parsedBlogSlug = parseSlug(body.blogSlug);
+      if (!parsedParent.ok || !parsedResponsaSlug.ok || !parsedBlogSlug.ok) {
+        return ctx.badRequest('Invalid parentCommentSlug, responsaSlug or blogSlug');
+      }
+      const parentCommentSlug = parsedParent.slug;
+      const responsaSlug = parsedResponsaSlug.slug;
+      const blogSlug = parsedBlogSlug.slug;
 
       // Validate required fields
       if (!parentCommentSlug) {
@@ -20,22 +40,6 @@ export default factories.createCoreController('api::thread.thread', ({ strapi })
 
       if (responsaSlug && blogSlug) {
         return ctx.badRequest('Cannot specify both responsaSlug and blogSlug');
-      }
-
-      // Guard against double-submission: if an identical thread was created in the
-      // last 10 seconds, return it instead of inserting a duplicate.
-      const tenSecondsAgo = new Date(Date.now() - 10000);
-      const existingThreads = await strapi.entityService.findMany('api::thread.thread', {
-        filters: {
-          parentCommentSlug,
-          answerer,
-          answer,
-          createdAt: { $gt: tenSecondsAgo },
-        },
-      }) as any[];
-
-      if (existingThreads && existingThreads.length > 0) {
-        return { data: existingThreads[0] };
       }
 
       // Generate slug from answerer
@@ -118,17 +122,48 @@ export default factories.createCoreController('api::thread.thread', ({ strapi })
         threadData = { ...threadData, blog: contentData.id, blogSlug };
       }
 
-      const thread = await strapi.entityService.create('api::thread.thread', {
-        data: threadData,
-        populate: {
-          parentComment: {
-            fields: ['answerer', 'slug']
-          }
+      const populate: any = {
+        parentComment: {
+          fields: ['answerer', 'slug']
         }
+      };
+
+      // Idempotent create: concurrent duplicates, retries with the same key and identical
+      // content within 30 s all resolve to the first record (see utils/submission-guard).
+      const { record: thread } = await createOnce<any>({
+        scope: 'thread',
+        submissionKey,
+        contentKey: contentKeyOf([parentCommentSlug, answerer, answer]),
+        findByKey: async (key) => {
+          const found = await strapi.entityService.findMany('api::thread.thread', {
+            filters: { submissionKey: key },
+            populate,
+          }) as any[];
+          return found?.[0] ? { record: found[0], hash: found[0].submissionHash } : null;
+        },
+        findRecentByContent: async (since) => {
+          const found = await strapi.entityService.findMany('api::thread.thread', {
+            filters: {
+              parentCommentSlug,
+              answerer,
+              answer,
+              createdAt: { $gt: since },
+            },
+            populate,
+          }) as any[];
+          return found?.[0] ?? null;
+        },
+        create: (hash) =>
+          strapi.entityService.create('api::thread.thread', {
+            data: { ...threadData, ...(submissionKey ? { submissionKey, submissionHash: hash } : {}) } as any,
+            populate,
+          }),
       });
 
-      return { data: thread };
+      // sanitizeOutput strips private attributes (submissionKey) from the entityService result.
+      return this.transformResponse(await this.sanitizeOutput(thread, ctx));
     } catch (error) {
+      if (error instanceof KeyConflictError) return ctx.conflict(error.message);
       console.error('Error creating thread:', error instanceof Error ? error.message : error);
       throw error;
     }

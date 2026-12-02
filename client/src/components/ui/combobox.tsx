@@ -33,6 +33,8 @@ interface ComboboxProps {
   emptyMessage?: string;
   disabled?: boolean;
   className?: string;
+  invalid?: boolean;
+  id?: string;
 }
 
 export function Combobox({
@@ -43,6 +45,8 @@ export function Combobox({
   emptyMessage = "No option found.",
   disabled = false,
   className,
+  invalid,
+  id,
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false)
 
@@ -54,6 +58,8 @@ export function Combobox({
         <Button
           variant="outline"
           role="combobox"
+          id={id}
+          aria-invalid={invalid || undefined}
           aria-expanded={open}
           className={cn("w-full justify-between text-right bg-background text-foreground", className)}
           disabled={disabled}

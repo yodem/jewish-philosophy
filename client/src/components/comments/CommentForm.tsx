@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addCommentAction, addThreadAction } from "@/data/action";
@@ -8,8 +8,15 @@ import { useActionState } from "react";
 import { trackCommentSubmission } from "@/lib/analytics";
 import { CommentType, COMMENT_LABELS, COMMENT_FORM_LABELS } from "@/constants/comments";
 import { useSnackbar } from 'notistack';
+import { useFocusFirstInvalid, useSubmissionKey, useSubmitGuard } from "@/hooks/use-form-ux";
 
-const initialState = {
+const initialState: {
+  zodErrors: Record<string, string[]> | null;
+  strapiErrors: string;
+  successMessage: string;
+  errorMessage: string;
+  values?: Record<string, string>;
+} = {
   zodErrors: null,
   strapiErrors: "",
   successMessage: "",
@@ -42,13 +49,18 @@ export default function CommentForm({
   const action = isThread ? addThreadAction : addCommentAction;
   const [state, formAction, isPending] = useActionState(action, initialState);
   const formRef = useRef<HTMLFormElement>(null);
-  const lastSuccessStateRef = useRef<string>("");
+  const lastHandledStateRef = useRef<typeof state | null>(null);
   const { enqueueSnackbar } = useSnackbar();
+  const uid = useId();
+  const [submissionKey, setSubmissionKey] = useSubmissionKey(state);
+  const handleSubmit = useSubmitGuard(isPending, state, setSubmissionKey);
+  useFocusFirstInvalid(formRef, state);
 
-  // Handle successful comment submission
+  // Handle successful comment submission. Keyed on the state object, not the message text:
+  // every success carries the same message, so comparing text skipped the 2nd+ submission.
   useEffect(() => {
-    if (state.successMessage && state.successMessage !== lastSuccessStateRef.current) {
-      lastSuccessStateRef.current = state.successMessage;
+    if (state.successMessage && state !== lastHandledStateRef.current) {
+      lastHandledStateRef.current = state;
       // Call the callback to refresh comments
       onCommentAdded?.();
 
@@ -74,14 +86,7 @@ export default function CommentForm({
       // Track successful comment submission
       trackCommentSubmission(commentType === 'blog' ? 'Blog Comment' : 'Responsa Comment', 0);
     }
-  }, [state.successMessage, onCommentAdded, commentType, isThread, onCancel, enqueueSnackbar]);
-
-  // Reset form when submission is successful
-  useEffect(() => {
-    if (state.successMessage) {
-      formRef.current?.reset();
-    }
-  }, [state.successMessage]);
+  }, [state, onCommentAdded, commentType, isThread, onCancel, enqueueSnackbar]);
 
   const currentLabels = COMMENT_FORM_LABELS[commentType];
   const headerLabels = COMMENT_LABELS[commentType];
@@ -113,7 +118,8 @@ export default function CommentForm({
       )}
 
 
-      <form ref={formRef} action={formAction} className="space-y-4">
+      <form ref={formRef} action={formAction} onSubmit={handleSubmit} noValidate className="space-y-4">
+        <input type="hidden" name="submissionKey" value={submissionKey} readOnly />
         {responsaSlug && <input type="hidden" name="responsaSlug" value={responsaSlug} />}
         {blogSlug && <input type="hidden" name="blogSlug" value={blogSlug} />}
         {isThread && parentCommentSlug && <input type="hidden" name="parentCommentSlug" value={parentCommentSlug} />}
@@ -125,11 +131,16 @@ export default function CommentForm({
           <Input
             id="answerer"
             name="answerer"
+            defaultValue={state.values?.answerer ?? ""}
+            required
+            aria-required="true"
+            aria-invalid={state.zodErrors?.answerer ? true : undefined}
+            aria-describedby={state.zodErrors?.answerer ? `${uid}-answerer-error` : undefined}
             placeholder={currentLabels.namePlaceholder}
             className={state.zodErrors?.answerer ? "border-destructive" : ""}
           />
           {state.zodErrors?.answerer && (
-            <p className="text-destructive text-sm mt-1">{state.zodErrors.answerer[0]}</p>
+            <p id={`${uid}-answerer-error`} className="text-destructive text-sm mt-1">{state.zodErrors.answerer[0]}</p>
           )}
         </div>
 
@@ -140,6 +151,11 @@ export default function CommentForm({
           <textarea
             id="answer"
             name="answer"
+            defaultValue={state.values?.answer ?? ""}
+            required
+            aria-required="true"
+            aria-invalid={state.zodErrors?.answer ? true : undefined}
+            aria-describedby={state.zodErrors?.answer ? `${uid}-answer-error` : undefined}
             rows={6}
             placeholder={currentLabels.contentPlaceholder}
             className={`w-full rounded-md border ${
@@ -147,7 +163,7 @@ export default function CommentForm({
             } p-2 bg-card dark:bg-secondary focus:outline-none focus:ring-2 focus:ring-ring`}
           />
           {state.zodErrors?.answer && (
-            <p className="text-destructive text-sm mt-1">{state.zodErrors.answer[0]}</p>
+            <p id={`${uid}-answer-error`} className="text-destructive text-sm mt-1">{state.zodErrors.answer[0]}</p>
           )}
         </div>
 

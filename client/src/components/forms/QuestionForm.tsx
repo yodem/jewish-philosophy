@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { submitQuestionAction } from "@/data/action";
 import { SnackbarProvider, useSnackbar } from 'notistack';
+import { useFocusFirstInvalid, useSubmissionKey, useSubmitGuard } from "@/hooks/use-form-ux";
 import {
   Dialog,
   DialogContent,
@@ -17,24 +18,27 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 
-const initialState = {
+const initialState: {
+  zodErrors: Record<string, string[]> | null;
+  strapiErrors: string;
+  successMessage: string;
+  errorMessage: string;
+  values?: Record<string, string>;
+  slug?: string;
+} = {
   zodErrors: null,
   strapiErrors: "",
   successMessage: "",
   errorMessage: "",
 };
 
-function SubmitButton({
-  isFormValid
-}: {
-  isFormValid: boolean
-}) {
+function SubmitButton() {
   const { pending } = useFormStatus();
 
   return (
     <Button
       type="submit"
-      disabled={pending || !isFormValid}
+      disabled={pending}
       className="w-auto text-white"
     >
       {pending ? "שולחים שאלה..." : "שלחו שאלה"}
@@ -44,18 +48,25 @@ function SubmitButton({
 
 function QuestionFormInner() {
   const router = useRouter();
-  const [state, formAction] = useActionState(submitQuestionAction, initialState);
+  const [state, formAction, isPending] = useActionState(submitQuestionAction, initialState);
   const [showForm, setShowForm] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [formValues, setFormValues] = useState({
-    title: '',
-    content: '',
-    questioneer: '',
-    questioneerEmail: ''
-  });
+  // Values echoed back by a failed submit only apply to the open form that produced them;
+  // reopening after "cancel" starts empty.
+  const [baselineState, setBaselineState] = useState(state);
+  const formRef = useRef<HTMLFormElement>(null);
+  const uid = useId();
   const { enqueueSnackbar } = useSnackbar();
+  const [submissionKey, setSubmissionKey] = useSubmissionKey(state);
+  const handleSubmit = useSubmitGuard(isPending, state, setSubmissionKey);
+  useFocusFirstInvalid(formRef, state);
+  const values = state === baselineState ? undefined : state.values;
+  const errors = state.zodErrors;
+  const invalid = (field: string) => (errors?.[field] ? true : undefined);
+  const describedBy = (field: string) => (errors?.[field] ? `${uid}-${field}-error` : undefined);
 
   useEffect(() => {
+    if (state === initialState) return;
     if (state.successMessage) {
       enqueueSnackbar(state.successMessage, { variant: 'success' });
       setDialogOpen(true);
@@ -63,44 +74,13 @@ function QuestionFormInner() {
     if (state.errorMessage || state.strapiErrors) {
       enqueueSnackbar(state.errorMessage || state.strapiErrors, { variant: 'error' });
     }
-  }, [state.successMessage, state.errorMessage, state.strapiErrors, enqueueSnackbar]);
-
-  useEffect(() => {
-    if (!showForm) {
-      setFormValues({
-        title: '',
-        content: '',
-        questioneer: '',
-        questioneerEmail: ''
-      });
-    }
-  }, [showForm]);
-
-  const isFormValid = () => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const emailValid = formValues.questioneerEmail.trim().length === 0 ||
-                      emailRegex.test(formValues.questioneerEmail);
-
-    return (
-      formValues.title.trim().length >= 3 &&
-      formValues.content.trim().length >= 10 &&
-      formValues.questioneer.trim().length >= 2 &&
-      emailValid
-    );
-  };
+  }, [state, enqueueSnackbar]);
 
   const handleDialogConfirm = () => {
     setDialogOpen(false);
     if (state.slug) {
       router.push(`/responsa/${state.slug}`);
     }
-  };
-
-  const handleInputChange = (field: 'title' | 'content' | 'questioneer' | 'questioneerEmail', value: string) => {
-    setFormValues(prev => ({
-      ...prev,
-      [field]: value
-    }));
   };
 
   return (
@@ -125,12 +105,13 @@ function QuestionFormInner() {
           <p className="mb-6 text-muted-foreground">
             שלחו את שאלתכם ונשיב בהקדם האפשרי.
           </p>
-          <Button onClick={() => setShowForm(true)}>שאלו שאלה חדשה</Button>
+          <Button onClick={() => { setBaselineState(state); setShowForm(true); }}>שאלו שאלה חדשה</Button>
         </div>
       ) : (
         <>
           <h3 className="text-xl font-semibold mb-6">שאלו שאלה חדשה</h3>
-          <form action={formAction} className="space-y-4">
+          <form ref={formRef} action={formAction} onSubmit={handleSubmit} noValidate className="space-y-4">
+            <input type="hidden" name="submissionKey" value={submissionKey} readOnly />
             <div>
               <label htmlFor="title" className="block text-sm font-medium mb-1">
                 כותרת
@@ -138,13 +119,16 @@ function QuestionFormInner() {
               <Input
                 id="title"
                 name="title"
-                value={formValues.title}
-                onChange={(e) => handleInputChange('title', e.target.value)}
+                required
+                aria-required="true"
+                defaultValue={values?.title ?? ""}
+                aria-invalid={invalid("title")}
+                aria-describedby={describedBy("title")}
                 placeholder="הכניסו כותרת קצרה ומתומצתת"
                 className={`w-full px-4 py-3 rounded-lg border border-input focus:border-primary focus:ring-2 focus:ring-ring/20 outline-none transition-all text-foreground bg-background ${state.zodErrors?.title ? "border-destructive" : ""}`}
               />
               {state.zodErrors?.title && (
-                <p className="text-destructive text-sm mt-1">{state.zodErrors.title[0]}</p>
+                <p id={`${uid}-title-error`} className="text-destructive text-sm mt-1">{state.zodErrors.title[0]}</p>
               )}
             </div>
             <div>
@@ -154,13 +138,16 @@ function QuestionFormInner() {
               <Input
                 id="questioneer"
                 name="questioneer"
-                value={formValues.questioneer}
-                onChange={(e) => handleInputChange('questioneer', e.target.value)}
+                required
+                aria-required="true"
+                defaultValue={values?.questioneer ?? ""}
+                aria-invalid={invalid("questioneer")}
+                aria-describedby={describedBy("questioneer")}
                 placeholder="הכניסו את שמכם"
                 className={`w-full ${state.zodErrors?.questioneer ? "border-destructive" : ""} bg-background text-foreground focus:ring-2 focus:ring-ring/20 focus:border-primary transition-all`}
               />
               {state.zodErrors?.questioneer && (
-                <p className="text-destructive text-sm mt-1">{state.zodErrors.questioneer[0]}</p>
+                <p id={`${uid}-questioneer-error`} className="text-destructive text-sm mt-1">{state.zodErrors.questioneer[0]}</p>
               )}
             </div>
             <div>
@@ -171,13 +158,14 @@ function QuestionFormInner() {
                 id="questioneerEmail"
                 name="questioneerEmail"
                 type="email"
-                value={formValues.questioneerEmail}
-                onChange={(e) => handleInputChange('questioneerEmail', e.target.value)}
+                defaultValue={values?.questioneerEmail ?? ""}
+                aria-invalid={invalid("questioneerEmail")}
+                aria-describedby={describedBy("questioneerEmail")}
                 placeholder="הכניסו את כתובת האימייל שלכם (אופציונלי)"
                 className={`w-full ${state.zodErrors?.questioneerEmail ? "border-destructive" : ""} bg-background text-foreground focus:ring-2 focus:ring-ring/20 focus:border-primary transition-all`}
               />
-              {state.zodErrors?.questioneerEmail && formValues.questioneerEmail.trim().length > 0 && (
-                <p className="text-destructive text-sm mt-1">{state.zodErrors.questioneerEmail[0]}</p>
+              {state.zodErrors?.questioneerEmail && (
+                <p id={`${uid}-questioneerEmail-error`} className="text-destructive text-sm mt-1">{state.zodErrors.questioneerEmail[0]}</p>
               )}
               <p className="text-xs text-muted-foreground mt-1">אם תזינו כתובת אימייל, נשלח אליכם התראה כאשר תתקבל תשובה לשאלה</p>
             </div>
@@ -188,8 +176,11 @@ function QuestionFormInner() {
               <textarea
                 id="content"
                 name="content"
-                value={formValues.content}
-                onChange={(e) => handleInputChange('content', e.target.value)}
+                defaultValue={values?.content ?? ""}
+                required
+                aria-required="true"
+                aria-invalid={invalid("content")}
+                aria-describedby={describedBy("content")}
                 rows={6}
                 placeholder="הסבירו את השאלה שלכם בפירוט"
                 className={`w-full px-4 py-3 rounded-lg border border-input focus:border-primary focus:ring-2 focus:ring-ring/20 outline-none transition-all text-foreground bg-background resize-none ${
@@ -197,7 +188,7 @@ function QuestionFormInner() {
                 }`}
               />
               {state.zodErrors?.content && (
-                <p className="text-destructive text-sm mt-1">{state.zodErrors.content[0]}</p>
+                <p id={`${uid}-content-error`} className="text-destructive text-sm mt-1">{state.zodErrors.content[0]}</p>
               )}
             </div>
             <div className="flex justify-between items-center gap-4">
@@ -208,7 +199,7 @@ function QuestionFormInner() {
               >
                 ביטול
               </Button>
-              <SubmitButton isFormValid={isFormValid()} />
+              <SubmitButton />
             </div>
           </form>
         </>
