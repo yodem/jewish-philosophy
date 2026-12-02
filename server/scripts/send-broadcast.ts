@@ -17,7 +17,25 @@ dotenv.config();
 
 // Fixed audience ID
 const AUDIENCE_ID = 'e5d7ecb0-d089-49a1-908e-6423de637cf9';
-const DRY_RUN = process.env.DRY_RUN === 'true' || process.argv.includes('--dry-run');
+
+/**
+ * Per-broadcast announcement messages (edit / clear each send).
+ * Rendered as a dedicated "עדכונים מיוחדים" section near the top of the email.
+ */
+const BROADCAST_ANNOUNCEMENTS: { emoji: string; text: string }[] = [
+  {
+    emoji: '🎙️',
+    text: 'פרופ׳ שלום צדיק קיים דיבייט עם הרב מיכאל אברהם - יעלה ביום ראשון לערוץ יוטיוב',
+  },
+  {
+    emoji: '🎙️',
+    text: 'פרופ׳ שלום צדיק קיים דיבייט עם ירון ידען - יעלה בקרוב בערוץ של משה פבריקנט',
+  },
+  {
+    emoji: '🎉',
+    text: 'הגענו ל־500 שו״תים!',
+  },
+];
 
 // Types for our content
 interface ContentItem {
@@ -48,14 +66,15 @@ class BroadcastSender {
   private strapiApiToken: string | undefined;
 
   constructor() {
-    if (!process.env.RESEND_API_KEY && !DRY_RUN) {
+    if (!process.env.RESEND_API_KEY) {
       throw new Error('RESEND_API_KEY environment variable is required');
     }
     
-    this.resend = new Resend(process.env.RESEND_API_KEY || 'dry-run');
-    this.fromEmail = process.env.RESEND_DEFAULT_FROM_EMAIL || 'noreply@religousphilosophy.com';
-    this.siteUrl = process.env.FRONTEND_URL || 'https://religousphilosophy.com/';
-    this.strapiUrl = process.env.STRAPI_BASE_URL || 'http://localhost:1337';
+    this.resend = new Resend(process.env.RESEND_API_KEY);
+    this.fromEmail = process.env.RESEND_DEFAULT_FROM_EMAIL || 'onboarding@resend.dev';
+    // Normalize trailing slash so links are never `https://host//path`
+    this.siteUrl = (process.env.FRONTEND_URL || 'https://religousphilosophy.com').replace(/\/+$/, '');
+    this.strapiUrl = (process.env.STRAPI_BASE_URL || 'http://localhost:1337').replace(/\/+$/, '');
     this.strapiApiToken = process.env.STRAPI_API_TOKEN || process.env.NEXT_PUBLIC_STRAPI_API_TOKEN;
   }
 
@@ -101,13 +120,20 @@ class BroadcastSender {
         }
         
         const data = await response.json() as { data?: any[] };
-        return data.data?.map((item: any) => ({
-          id: item.id,
-          title: item.title,
-          slug: item.slug,
-          createdAt: item.createdAt,
-          playlistSlug: item.playlist?.slug // Get playlist slug for videos
-        })) || [];
+        return data.data?.map((item: any) => {
+          // Strapi v5 may return relation as object, array, or under data
+          const playlist = item.playlist?.data ?? item.playlist;
+          const playlistSlug = Array.isArray(playlist)
+            ? playlist[0]?.slug
+            : playlist?.slug;
+          return {
+            id: item.id,
+            title: item.title,
+            slug: item.slug,
+            createdAt: item.createdAt,
+            playlistSlug,
+          };
+        }) || [];
       };
 
       // Fetch all content types in parallel
@@ -156,12 +182,39 @@ class BroadcastSender {
       });
     };
 
+    const generateAnnouncementsSection = () => {
+      if (BROADCAST_ANNOUNCEMENTS.length === 0) return '';
+
+      return `
+        <div style="margin: 0 0 30px 0;">
+          <h3 style="color: #333; font-size: 20px; margin-bottom: 15px; border-bottom: 2px solid #f59e0b; padding-bottom: 8px;">
+            ✨ עדכונים מיוחדים
+          </h3>
+          <div style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.08) 100%); border: 2px solid #f59e0b; border-radius: 12px; padding: 20px;">
+            ${BROADCAST_ANNOUNCEMENTS.map((item, index) => `
+              <div style="margin-bottom: ${index === BROADCAST_ANNOUNCEMENTS.length - 1 ? '0' : '14px'}; padding-bottom: ${index === BROADCAST_ANNOUNCEMENTS.length - 1 ? '0' : '14px'}; border-bottom: ${index === BROADCAST_ANNOUNCEMENTS.length - 1 ? 'none' : '1px solid rgba(245, 158, 11, 0.35)'};">
+                <p style="margin: 0; color: #333; font-size: 16px; line-height: 1.7; font-weight: 600;">
+                  <span style="margin-left: 6px;">${item.emoji}</span>${item.text}
+                </p>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    };
+
     const generateContentSection = (items: ContentItem[], title: string, emoji: string, urlPath: string) => {
-      if (items.length === 0) return '';
+      // Videos without playlistSlug produce broken /playlists/{videoSlug} soft-404s
+      const linkableItems =
+        urlPath === 'playlists'
+          ? items.filter((item) => Boolean(item.playlistSlug))
+          : items;
+
+      if (linkableItems.length === 0) return '';
       
       // Show only the first 5 items
-      const displayedItems = items.slice(0, 5);
-      const remainingCount = items.length - displayedItems.length;
+      const displayedItems = linkableItems.slice(0, 5);
+      const remainingCount = linkableItems.length - displayedItems.length;
       
       // Helper function to generate URL - videos need playlist slug
       const getItemUrl = (item: ContentItem) => {
@@ -176,7 +229,7 @@ class BroadcastSender {
       return `
         <div style="margin: 30px 0;">
           <h3 style="color: #333; font-size: 20px; margin-bottom: 15px; border-bottom: 2px solid #667eea; padding-bottom: 8px;">
-            ${emoji} ${title} (${items.length})
+            ${emoji} ${title} (${linkableItems.length})
           </h3>
           <div style="background: #f8f9fa; border-radius: 8px; padding: 20px;">
             ${displayedItems.map(item => `
@@ -211,8 +264,13 @@ class BroadcastSender {
       `;
     };
 
-    const totalItems = content.blogs.length + content.writings.length + 
-                      content.videos.length + content.terms.length + content.responsas.length;
+    const linkableVideos = content.videos.filter((item) => Boolean(item.playlistSlug));
+    const totalItems =
+      content.blogs.length +
+      content.writings.length +
+      linkableVideos.length +
+      content.terms.length +
+      content.responsas.length;
 
     if (totalItems === 0) {
       return `
@@ -294,10 +352,12 @@ class BroadcastSender {
           <p style="font-size: 16px; line-height: 1.8; color: #555; margin-bottom: 25px; text-align: center;">
             החודש פורסמו ${totalItems} תכנים חדשים באתר שלנו. הנה מה שחדש:
           </p>
+
+          ${generateAnnouncementsSection()}
           
           ${generateContentSection(content.blogs, 'מאמרים ובלוגים', '📝', 'blog')}
           ${generateContentSection(content.writings, 'כתבים', '✍️', 'writings')}
-          ${generateContentSection(content.videos, 'וידאו ושיעורים', '🎥', 'playlists')}
+          ${generateContentSection(linkableVideos, 'וידאו ושיעורים', '🎥', 'playlists')}
           ${generateContentSection(content.terms, 'מונחים ומושגים', '📖', 'terms')}
           ${generateContentSection(content.responsas, 'שאלות ותשובות', '💬', 'responsa')}
           
@@ -386,8 +446,13 @@ class BroadcastSender {
    * Create and send broadcast using available API methods
    */
   async createAndSendBroadcast(content: WeeklyContent): Promise<void> {
-    const totalItems = content.blogs.length + content.writings.length + 
-                      content.videos.length + content.terms.length + content.responsas.length;
+    const linkableVideos = content.videos.filter((item) => Boolean(item.playlistSlug));
+    const totalItems =
+      content.blogs.length +
+      content.writings.length +
+      linkableVideos.length +
+      content.terms.length +
+      content.responsas.length;
 
     const subject = totalItems > 0 
       ? `📰 עדכון חודשי: ${totalItems} תכנים חדשים באתר פילוסופיה דתית`
@@ -400,10 +465,6 @@ class BroadcastSender {
     console.log(`   📧 From: ${this.fromEmail}`);
     console.log(`   📝 Subject: ${subject}`);
     console.log(`   📈 Content items: ${totalItems}`);
-    if (DRY_RUN) {
-      console.log('🧪 DRY RUN — email will not be sent');
-      return;
-    }
 
     // Try broadcasts API first, fallback to individual emails
     try {
