@@ -5,7 +5,6 @@ import { getImageUrl } from '@/lib/metadata';
 import { generateOGImageResponse } from '@/lib/og-image-generator';
 
 export const contentType = 'image/png';
-export const revalidate = 86400; // Cache for 24 hours
 export const size = { width: 1200, height: 630 };
 export const alt = 'Writing OpenGraph image';
 
