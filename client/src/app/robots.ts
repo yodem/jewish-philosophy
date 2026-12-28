@@ -42,6 +42,11 @@ export default function robots(): MetadataRoute.Robots {
           '/playlists/--*',
         ],
       },
+      // Meta's AI and web-indexing crawlers
+      {
+        userAgent: ['meta-externalagent', 'meta-webindexer'],
+        disallow: '/',
+      },
     ],
     sitemap: `${normalizedBaseUrl}sitemap.xml`,
     host: normalizedBaseUrl,
