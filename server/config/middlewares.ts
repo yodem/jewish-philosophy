@@ -5,7 +5,13 @@ export default [
   'strapi::cors',
   'strapi::poweredBy',
   'strapi::query',
-  'strapi::body',
+  {
+    name: 'strapi::body',
+    config: {
+      // DELETE is added because the unsubscribe form sends the address in a DELETE body
+      parsedMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+    },
+  },
   'strapi::session',
   'strapi::favicon',
   'strapi::public',
