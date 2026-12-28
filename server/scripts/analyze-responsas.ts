@@ -61,7 +61,7 @@ interface AnalysisRequest {
 const ANALYSIS_API_URL = 'http://localhost:4000/analyzeStaticData'
 const STRAPI_BASE_URL = process.env.STRAPI_BASE_URL || 'https://gorgeous-power-cb8382b5a9.strapiapp.com'
 const STRAPI_URL = `${STRAPI_BASE_URL}/api`
-const STRAPI_API_TOKEN = process.env.STRAPI_API_TOKEN || process.env.NEXT_PUBLIC_STRAPI_API_TOKEN
+const STRAPI_API_TOKEN = process.env.STRAPI_API_TOKEN
 const DELAY_MS = parseInt(process.env.DELAY_MS || '2000')
 const PAGINATION_SIZE = 100
 
@@ -91,7 +91,7 @@ async function fetchAllResponsas(): Promise<ResponsaData[]> {
       },
       sort: ['createdAt:desc']
     })
-    console.log(STRAPI_URL, STRAPI_API_TOKEN);
+    console.log(STRAPI_URL);
     
     const response: AxiosResponse<StrapiResponse<ResponsaData[]>> = await axios.get(
       `${STRAPI_URL}/responsas?${query}`,
