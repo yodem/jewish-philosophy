@@ -21,8 +21,6 @@ Create a `.env` file in the server directory with:
 ```env
 STRAPI_BASE_URL=http://localhost:1337
 STRAPI_API_TOKEN=your_strapi_api_token_here
-# Or alternatively use:
-# NEXT_PUBLIC_STRAPI_API_TOKEN=your_strapi_api_token_here
 DELAY_MS=2000
 ```
 

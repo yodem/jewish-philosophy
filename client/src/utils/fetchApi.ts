@@ -51,11 +51,8 @@ export async function fetchAPI(
 ): Promise<FetchAPIResult> {
   const { method, authToken, body, next, headers: customHeaders } = options;
 
-  // Prefer server-only token; fall back to NEXT_PUBLIC_ for backward compatibility
-  const token =
-    authToken ||
-    process.env.STRAPI_API_TOKEN ||
-    process.env.NEXT_PUBLIC_STRAPI_API_TOKEN;
+  // Server-only token: never expose it through a NEXT_PUBLIC_ variable
+  const token = authToken || process.env.STRAPI_API_TOKEN;
 
   const requestHeaders: HeadersInit = {
     ...(customHeaders || {}),
