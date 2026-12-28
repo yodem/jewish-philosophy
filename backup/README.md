@@ -21,6 +21,8 @@ Set in the environment or in `backup/.env` (see `.env.example`):
 | `STRAPI_API_TOKEN` | Dedicated read-only API token; never printed |
 | `BACKUP_OUT_DIR` | Output root, default `<script dir>/data` |
 | `BACKUP_KEEP_DAYS` | After a successful run, delete run dirs older than this, default 30 |
+| `BACKUP_RETRY_DELAY_SECONDS` | Wait before the second pass over failed parts, default 600 |
+| `BACKUP_BACKOFF_SECONDS` | Pause after the first failed try of a request, then doubled, default 2 |
 
 ## Run
 
@@ -28,7 +30,7 @@ Set in the environment or in `backup/.env` (see `.env.example`):
 cd backup && ./backup-strapi.sh
 ```
 
-Output goes to `$BACKUP_OUT_DIR/<YYYY-MM-DD_HH-MM-SS>/`. The last line is `BACKUP OK <dir>` (exit 0) or `BACKUP FAILED <n> errors` (exit 1). Any HTTP error on any page of any type, or any media download failure, fails the run; the remaining types are still attempted, and a failed type is never written as an empty file. Requests time out after 60 s and get up to 3 attempts in total (2 retries, 2 s then 4 s backoff); most 4xx responses other than 408/429 are not retried. The Authorization header is never forwarded to a different host on redirect, and media downloads never carry the token. Retention only runs after a successful run, only removes directories named like a timestamp, and never touches `media/`. A failed run leaves its partial directory (with `_metadata.json` listing the errors) for inspection; it is pruned by a later successful run once it ages out.
+Output goes to `$BACKUP_OUT_DIR/<YYYY-MM-DD_HH-MM-SS>/`. The last line is `BACKUP OK <dir>` (exit 0) or `BACKUP FAILED <n> errors` (exit 1). Any HTTP error on any page of any type, or any media download failure, that is not recovered by the second pass fails the run; the remaining types are still attempted, and a failed type is never written as an empty file. Requests time out after 60 s and get up to 3 attempts in total (2 retries, 2 s then 4 s backoff); most 4xx responses other than 408/429 are not retried. The Authorization header is never forwarded to a different host on redirect, and media downloads never carry the token. If anything failed with a 5xx, 408, 429 or network error, the run waits `BACKUP_RETRY_DELAY_SECONDS` and tries only those parts once more, including media first referenced by a recovered part. No new request starts 45 minutes into that second pass. Recovered parts are listed under `recovered` in `_metadata.json`. Retention only runs after a successful run, only removes directories named like a timestamp, and never touches `media/`. A failed run leaves its partial directory (with `_metadata.json` listing the errors) for inspection; it is pruned by a later successful run once it ages out.
 
 ## Cron (daily)
 

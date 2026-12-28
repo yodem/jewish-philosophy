@@ -338,7 +338,7 @@ export async function getAllBlogsForSitemap(): Promise<Blog[]> {
   return allBlogs;
 }
 
-export async function getBlogsPaginated(page: number = 1, pageSize: number = 12): Promise<Blog[]> {
+export async function getBlogsPaginated(page: number = 1, pageSize: number = 12, revalidateSeconds = 0): Promise<Blog[]> {
   const query = qs.stringify({
     populate: blogPopulate,
     sort: ['publishedAt:desc'],
@@ -350,7 +350,7 @@ export async function getBlogsPaginated(page: number = 1, pageSize: number = 12)
   const path = "/api/blogs";
   const url = new URL(path, BASE_URL);
   url.search = query;
-  const res = await fetchAPI(url.href, { method: "GET", next: { revalidate: 0 } });
+  const res = await fetchAPI(url.href, { method: "GET", next: { revalidate: revalidateSeconds } });
   
   return res.data || [];
 }

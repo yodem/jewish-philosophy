@@ -194,7 +194,7 @@ All scripts support `DELAY_MS` (rate limiting) and `TEST_MODE` env vars.
 ### Frontend (`client/.env`)
 ```
 NEXT_PUBLIC_STRAPI_BASE_URL=http://localhost:1337
-NEXT_PUBLIC_STRAPI_API_TOKEN=<token>
+STRAPI_API_TOKEN=<token>
 NEXT_PUBLIC_SITE_URL=https://religousphilosophy.com/
 REVALIDATE_SECRET=<secret>
 NEXT_PUBLIC_GA_ID=<ga4-id>        # optional
