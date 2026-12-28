@@ -67,7 +67,7 @@ const SECTIONS: ContentSection[] = [
 export default async function HomeContentGrid() {
   const [playlists, blogs, responsaResult, writingsResult] = await Promise.all([
     getPlaylistsPaginated(1, 3),
-    getBlogsPaginated(1, 3),
+    getBlogsPaginated(1, 3, 60 * 60),
     // The default (60s) would make the whole homepage regenerate every minute; /api/revalidate refreshes it on publish.
     getAllResponsas(1, 3, "", "recent", 60 * 60 * 24),
     getWritingsPaginated(1, 3),
