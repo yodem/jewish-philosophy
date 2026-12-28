@@ -1,12 +1,15 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
-// Strapi webhook: POST /api/revalidate?secret=<REVALIDATE_SECRET>
+// Strapi webhook: POST /api/revalidate with "Authorization: Bearer <REVALIDATE_SECRET>"
+// (or ?secret=<REVALIDATE_SECRET>, used by server/scripts/youtube-sync.ts)
 // Body (from Strapi lifecycle hook or webhook): { model, entry }
 export async function POST(request: NextRequest) {
   const secret = request.nextUrl.searchParams.get("secret");
+  const bearer = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  const expected = process.env.REVALIDATE_SECRET;
 
-  if (secret !== process.env.REVALIDATE_SECRET) {
+  if (!expected || (secret !== expected && bearer !== expected)) {
     return NextResponse.json({ message: "Invalid token" }, { status: 401 });
   }
 
@@ -14,6 +17,11 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const model: string = body?.model ?? body?.event ?? "";
     const entry = body?.entry ?? body?.data ?? {};
+
+    // Signups change no page
+    if (model === "newsletter-signup") {
+      return NextResponse.json({ revalidated: false });
+    }
 
     if (model.includes("comment") || model.includes("thread")) {
       // Revalidate the specific responsa or blog page the comment belongs to
