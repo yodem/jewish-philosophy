@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
       if (slug) {
         revalidatePath(`/blog/${slug}`);
       }
+      revalidatePath("/");
       revalidatePath("/blog");
     } else if (model.includes("term")) {
       const slug: string | undefined = entry?.slug;
