@@ -2,6 +2,7 @@
 
 import z from "zod";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { subscribeService, unsubscribeService } from "./services";
 import { createComment, createThread } from "./loaders";
 import { BASE_URL } from "../../consts";
@@ -540,8 +541,16 @@ export async function unsubscribeAction(prevState: UnsubscribeState, formData: F
   }
 }
 
+// Crawlers must not count as views; an empty user agent counts as a real visitor
+const BOT_USER_AGENT = /bot|crawler|spider|meta-externalagent|meta-webindexer|facebookexternalhit/i;
+
 export async function trackViewAction(contentType: string, contentId: string) {
   try {
+    const userAgent = (await headers()).get("user-agent") ?? "";
+    if (BOT_USER_AGENT.test(userAgent)) return;
+    // Callable by anyone, so accept only the known /:id/view routes
+    if (!/^(blogs|videos|responsas|writings|terms)$/.test(contentType) || !/^\d+$/.test(contentId)) return;
+
     const baseUrl = process.env.NEXT_PUBLIC_STRAPI_BASE_URL || 'https://gorgeous-power-cb8382b5a9.strapiapp.com';
     const apiUrl = `${baseUrl}/api/${contentType}/${contentId}/view`;
     await fetchAPI(apiUrl, { method: "POST" });
