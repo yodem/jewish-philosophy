@@ -44,21 +44,21 @@ export default {
         middlewares: [],
       },
     },
-    // DELETE /api/newsletter-signups/:id
+    // Must stay above DELETE /:id, which would otherwise match it first
     {
       method: 'DELETE',
-      path: '/newsletter-signups/:id',
-      handler: 'newsletter-signup.delete',
+      path: '/newsletter-signups/unsubscribe',
+      handler: 'newsletter-signup.unsubscribe',
       config: {
         policies: [],
         middlewares: [],
       },
     },
-    // Custom unsubscribe route
+    // DELETE /api/newsletter-signups/:id
     {
       method: 'DELETE',
-      path: '/newsletter-signups/unsubscribe',
-      handler: 'newsletter-signup.unsubscribe',
+      path: '/newsletter-signups/:id',
+      handler: 'newsletter-signup.delete',
       config: {
         policies: [],
         middlewares: [],
