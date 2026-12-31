@@ -7,6 +7,7 @@ import { subscribeService, unsubscribeService } from "./services";
 import { createComment, createThread } from "./loaders";
 import { BASE_URL } from "../../consts";
 import { fetchAPI } from "@/utils/fetchApi";
+import { collectValues, sanitizeSubmissionKey } from "@/lib/form-helpers";
 
 const subscribeSchema = z.object({
   email: z.string().email({
@@ -19,9 +20,12 @@ interface SubscribeState {
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  /** Submitted field values, echoed back so a failed submit never clears the form. */
+  values?: Record<string, string>;
 }
 
-export async function subscribeAction(prevState: SubscribeState, formData: FormData) {
+export async function subscribeAction(prevState: SubscribeState, formData: FormData): Promise<SubscribeState> {
+  const values = collectValues(formData, ["email"]);
   const validatedFields = subscribeSchema.safeParse({
     email: formData.get("email"),
   });
@@ -29,6 +33,7 @@ export async function subscribeAction(prevState: SubscribeState, formData: FormD
   if (!validatedFields.success) {
     return {
       ...prevState,
+      values,
       zodErrors: validatedFields.error.flatten().fieldErrors,
       strapiErrors: "",
       errorMessage: "",
@@ -49,17 +54,21 @@ export async function subscribeAction(prevState: SubscribeState, formData: FormD
     if (isDuplicateEmail) {
       return {
         ...prevState,
+        values,
         strapiErrors: "כתובת האימייל כבר קיימת במערכת",
         errorMessage: "כתובת האימייל הזו כבר רשומה לניוזלטר שלנו. תודה על העניין!",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
     return {
       ...prevState,
+      values,
       strapiErrors: response.error?.message || "בעיה בהרשמה לניוזלטר",
       errorMessage: "בעיה בהרשמה לניוזלטר, אנא נסו שנית מאוחר יותר.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 
@@ -75,22 +84,27 @@ export async function subscribeAction(prevState: SubscribeState, formData: FormD
     if (isDuplicateEmail) {
       return {
         ...prevState,
+        values,
         strapiErrors: "כתובת האימייל כבר קיימת במערכת",
         errorMessage: "כתובת האימייל הזו כבר רשומה לניוזלטר שלנו. תודה על העניין!",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
     return {
       ...prevState,
+      values,
       strapiErrors: response.data.error.message || "בעיה בהרשמה לניוזלטר",
       errorMessage: "בעיה בהרשמה לניוזלטר, אנא נסו שנית מאוחר יותר.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 
   return {
     ...prevState,
+    values: {},
     successMessage: "הרשמתכם התקבלה בהצלחה!",
     zodErrors: null,
     strapiErrors: "",
@@ -132,9 +146,12 @@ interface CommentState {
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  /** Submitted field values, echoed back so a failed submit never clears the form. */
+  values?: Record<string, string>;
 }
 
-export async function addCommentAction(prevState: CommentState, formData: FormData) {
+export async function addCommentAction(prevState: CommentState, formData: FormData): Promise<CommentState> {
+  const values = collectValues(formData, ["answer", "answerer"]);
   const validatedFields = commentSchema.safeParse({
     answer: formData.get("answer"),
     answerer: formData.get("answerer"),
@@ -145,6 +162,7 @@ export async function addCommentAction(prevState: CommentState, formData: FormDa
   if (!validatedFields.success) {
     return {
       ...prevState,
+      values,
       zodErrors: validatedFields.error.flatten().fieldErrors,
       strapiErrors: "",
       errorMessage: "",
@@ -158,15 +176,18 @@ export async function addCommentAction(prevState: CommentState, formData: FormDa
       answer,
       answerer,
       responsaSlug,
-      blogSlug
+      blogSlug,
+      submissionKey: sanitizeSubmissionKey(formData.get("submissionKey")),
     });
 
     if (!response.data) {
       return {
         ...prevState,
+        values,
         strapiErrors: response.error?.message || "תקלה לא ידועה",
         errorMessage: "קרתה תקלה, אנא נסו שנית מאוחר יותר.",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
@@ -176,6 +197,7 @@ export async function addCommentAction(prevState: CommentState, formData: FormDa
 
     return {
       ...prevState,
+      values: {},
       successMessage: blogSlug ? "תגובתך התקבלה!" : "תשובתך התקבלה!",
       zodErrors: null,
       strapiErrors: "",
@@ -184,14 +206,17 @@ export async function addCommentAction(prevState: CommentState, formData: FormDa
   } catch {
     return {
       ...prevState,
+      values,
       strapiErrors: "",
       errorMessage: "קרתה תקלה, אנא נסו שנית מאוחר יותר.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 }
 
-export async function addThreadAction(prevState: CommentState, formData: FormData) {
+export async function addThreadAction(prevState: CommentState, formData: FormData): Promise<CommentState> {
+  const values = collectValues(formData, ["answer", "answerer"]);
   const parentCommentSlug = formData.get("parentCommentSlug") as string;
 
   const validatedFields = threadSchema.safeParse({
@@ -205,6 +230,7 @@ export async function addThreadAction(prevState: CommentState, formData: FormDat
   if (!validatedFields.success) {
     return {
       ...prevState,
+      values,
       zodErrors: validatedFields.error.flatten().fieldErrors,
       strapiErrors: "",
       errorMessage: "",
@@ -219,15 +245,18 @@ export async function addThreadAction(prevState: CommentState, formData: FormDat
       answerer,
       parentCommentSlug,
       responsaSlug,
-      blogSlug
+      blogSlug,
+      submissionKey: sanitizeSubmissionKey(formData.get("submissionKey")),
     });
 
     if (!response.data) {
       return {
         ...prevState,
+        values,
         strapiErrors: response.error?.message || "תקלה לא ידועה",
         errorMessage: "קרתה תקלה, אנא נסו שנית מאוחר יותר.",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
@@ -237,6 +266,7 @@ export async function addThreadAction(prevState: CommentState, formData: FormDat
 
     return {
       ...prevState,
+      values: {},
       successMessage: blogSlug ? "תגובתך התקבלה!" : "תשובתך התקבלה!",
       zodErrors: null,
       strapiErrors: "",
@@ -245,9 +275,11 @@ export async function addThreadAction(prevState: CommentState, formData: FormDat
   } catch {
     return {
       ...prevState,
+      values,
       strapiErrors: "",
       errorMessage: "קרתה תקלה, אנא נסו שנית מאוחר יותר.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 }
@@ -275,9 +307,12 @@ interface ContactState {
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  /** Submitted field values, echoed back so a failed submit never clears the form. */
+  values?: Record<string, string>;
 }
 
-export async function submitContactAction(prevState: ContactState, formData: FormData) {
+export async function submitContactAction(prevState: ContactState, formData: FormData): Promise<ContactState> {
+  const values = collectValues(formData, ["name", "email", "subject", "message", "category"]);
   const validatedFields = contactSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
@@ -289,6 +324,7 @@ export async function submitContactAction(prevState: ContactState, formData: For
   if (!validatedFields.success) {
     return {
       ...prevState,
+      values,
       zodErrors: validatedFields.error.flatten().fieldErrors,
       strapiErrors: "",
       errorMessage: "",
@@ -315,14 +351,17 @@ export async function submitContactAction(prevState: ContactState, formData: For
       console.error('Error sending email:', responseData);
       return {
         ...prevState,
+        values,
         strapiErrors: responseData.error?.message || responseData.statusText || "Unknown error",
         errorMessage: "שגיאה בשליחת ההודעה. אנא נסו שנית.",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
     return {
       ...prevState,
+      values: {},
       successMessage: "ההודעה נשלחה בהצלחה! נחזור אליך בהקדם האפשרי.",
       zodErrors: null,
       strapiErrors: "",
@@ -332,9 +371,11 @@ export async function submitContactAction(prevState: ContactState, formData: For
     console.error('Contact form error:', error);
     return {
       ...prevState,
+      values,
       strapiErrors: "",
       errorMessage: "שגיאה בשליחת ההודעה. אנא נסו שנית.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 }
@@ -359,10 +400,12 @@ interface QuestionState {
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  values?: Record<string, string>;
   slug?: string;
 }
 
-export async function submitQuestionAction(prevState: QuestionState, formData: FormData) {
+export async function submitQuestionAction(prevState: QuestionState, formData: FormData): Promise<QuestionState> {
+  const values = collectValues(formData, ["title", "content", "questioneer", "questioneerEmail"]);
   // Handle optional email - convert empty string to undefined
   const emailValue = formData.get("questioneerEmail");
   const processedEmail = emailValue && (emailValue as string).trim().length > 0
@@ -379,6 +422,7 @@ export async function submitQuestionAction(prevState: QuestionState, formData: F
   if (!validatedFields.success) {
     return {
       ...prevState,
+      values,
       zodErrors: validatedFields.error.flatten().fieldErrors,
       strapiErrors: "",
       errorMessage: "",
@@ -412,11 +456,13 @@ export async function submitQuestionAction(prevState: QuestionState, formData: F
       questioneer: string;
       slug: string;
       questioneerEmail?: string;
+      submissionKey?: string;
     } = {
       title,
       content,
       questioneer,
-      slug
+      slug,
+      submissionKey: sanitizeSubmissionKey(formData.get("submissionKey")),
     };
 
     // Only include email if it's provided
@@ -435,9 +481,11 @@ export async function submitQuestionAction(prevState: QuestionState, formData: F
       console.error('Error submitting question:', responseData);
       return {
         ...prevState,
+        values,
         strapiErrors: responseData.error?.message || "Unknown error",
         errorMessage: "שגיאה בשליחת השאלה. אנא נסו שנית.",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
@@ -450,6 +498,7 @@ export async function submitQuestionAction(prevState: QuestionState, formData: F
     // Return the slug for redirection
     return {
       ...prevState,
+      values: {},
       successMessage: "השאלה נשלחה בהצלחה!",
       zodErrors: null,
       strapiErrors: "",
@@ -460,9 +509,11 @@ export async function submitQuestionAction(prevState: QuestionState, formData: F
     console.error('Submission error:', error);
     return {
       ...prevState,
+      values,
       strapiErrors: "",
       errorMessage: "שגיאה בשליחת השאלה. אנא נסו שנית.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 }
@@ -478,9 +529,12 @@ interface UnsubscribeState {
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  /** Submitted field values, echoed back so a failed submit never clears the form. */
+  values?: Record<string, string>;
 }
 
-export async function unsubscribeAction(prevState: UnsubscribeState, formData: FormData) {
+export async function unsubscribeAction(prevState: UnsubscribeState, formData: FormData): Promise<UnsubscribeState> {
+  const values = collectValues(formData, ["email"]);
   const validatedFields = unsubscribeSchema.safeParse({
     email: formData.get("email"),
   });
@@ -488,6 +542,7 @@ export async function unsubscribeAction(prevState: UnsubscribeState, formData: F
   if (!validatedFields.success) {
     return {
       ...prevState,
+      values,
       zodErrors: validatedFields.error.flatten().fieldErrors,
       strapiErrors: "",
       errorMessage: "",
@@ -509,22 +564,27 @@ export async function unsubscribeAction(prevState: UnsubscribeState, formData: F
       if (isEmailNotFound) {
         return {
           ...prevState,
+          values,
           strapiErrors: "כתובת האימייל לא נמצאה במערכת",
           errorMessage: "כתובת האימייל הזו לא רשומה לניוזלטר שלנו.",
           successMessage: "",
+          zodErrors: null,
         };
       }
 
       return {
         ...prevState,
+        values,
         strapiErrors: response.error?.message || "בעיה בביטול המנוי",
         errorMessage: "בעיה בביטול המנוי, אנא נסו שנית מאוחר יותר.",
         successMessage: "",
+        zodErrors: null,
       };
     }
 
     return {
       ...prevState,
+      values: {},
       successMessage: "המנוי בוטל בהצלחה! תודה שהיה כם חלק מהקהילה שלנו.",
       zodErrors: null,
       strapiErrors: "",
@@ -534,9 +594,11 @@ export async function unsubscribeAction(prevState: UnsubscribeState, formData: F
     console.error('Unsubscribe error:', error);
     return {
       ...prevState,
+      values,
       strapiErrors: "",
       errorMessage: "בעיה בביטול המנוי, אנא נסו שנית מאוחר יותר.",
       successMessage: "",
+      zodErrors: null,
     };
   }
 }

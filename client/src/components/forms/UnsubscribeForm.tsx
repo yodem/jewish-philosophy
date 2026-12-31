@@ -7,13 +7,15 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardTitle, CardDescription } from "@/components/ui/card";
 import { SnackbarProvider, useSnackbar } from 'notistack';
-import React from "react";
+import React, { useRef } from "react";
+import { useFocusFirstInvalid, useSubmitGuard } from "@/hooks/use-form-ux";
 
 interface UnsubscribeState {
   zodErrors: Record<string, string[]> | null;
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  values?: Record<string, string>;
 }
 
 const INITIAL_STATE: UnsubscribeState = {
@@ -37,11 +39,14 @@ function SubmitButton() {
 }
 
 function UnsubscribeFormInner() {
-  const [formState, formAction] = useActionState(
+  const [formState, formAction, isPending] = useActionState(
     unsubscribeAction,
     INITIAL_STATE
   );
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const handleSubmit = useSubmitGuard(isPending, formState);
+  useFocusFirstInvalid(formRef, formState);
   const zodErrors = formState?.zodErrors;
   const errorMessage = formState?.errorMessage || formState?.strapiErrors;
   const successMessage = formState?.successMessage;
@@ -66,11 +71,14 @@ function UnsubscribeFormInner() {
           הזינו את כתובת האימייל שלכם לביטול המנוי
         </CardDescription>
 
-        <form className="space-y-4" action={formAction}>
+        <form ref={formRef} className="space-y-4" action={formAction} onSubmit={handleSubmit} noValidate>
           <div>
             <Input
               name="email"
               type="email"
+              defaultValue={formState?.values?.email ?? ""}
+              required
+              aria-required="true"
               placeholder={zodErrors?.email?.[0] || "כתובת אימייל"}
               aria-invalid={!!zodErrors?.email?.[0]}
               className={zodErrors?.email?.[0] ? "border-destructive" : ""}

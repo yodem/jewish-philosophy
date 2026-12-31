@@ -6,12 +6,14 @@ import { useActionState, useRef, useState, useEffect } from "react";
 import { useFormStatus } from "react-dom";
 import { SnackbarProvider, useSnackbar } from "notistack";
 import { trackNewsletterSignup } from "@/lib/analytics";
+import { useFocusFirstInvalid, useSubmitGuard } from "@/hooks/use-form-ux";
 
 interface SubscribeState {
   zodErrors: Record<string, string[]> | null;
   strapiErrors: string;
   successMessage: string;
   errorMessage: string;
+  values?: Record<string, string>;
 }
 
 const INITIAL_STATE: SubscribeState = {
@@ -42,12 +44,14 @@ function SubscribeInner({
   placeholder,
   buttonText,
 }: Readonly<SubscribeProps>) {
-  const [formState, formAction] = useActionState(subscribeAction, INITIAL_STATE);
+  const [formState, formAction, isPending] = useActionState(subscribeAction, INITIAL_STATE);
   const zodErrors = formState?.zodErrors;
   const errorMessage = formState?.errorMessage || formState?.strapiErrors;
   const successMessage = formState?.successMessage;
   const { enqueueSnackbar } = useSnackbar();
   const formRef = useRef<HTMLFormElement>(null);
+  const handleSubmit = useSubmitGuard(isPending, formState);
+  useFocusFirstInvalid(formRef, formState);
   const [submissionCount, setSubmissionCount] = useState(0);
   const previousSubmissionCount = useRef(0);
 
@@ -94,10 +98,15 @@ function SubscribeInner({
           ref={formRef}
           className="flex flex-col gap-4 md:flex-row"
           action={formAction}
+          onSubmit={handleSubmit}
+          noValidate
         >
           <input
             name="email"
             type="email"
+            defaultValue={formState?.values?.email ?? ""}
+            required
+            aria-required="true"
             placeholder={placeholder ?? zodErrors?.email?.[0]}
             aria-invalid={!!zodErrors?.email?.[0]}
             aria-label="כתובת אימייל"

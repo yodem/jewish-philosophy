@@ -3,11 +3,26 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { parseSlug } from '../../../utils/input-guard';
+import { contentKeyOf, createOnce, KeyConflictError, parseSubmissionKey } from '../../../utils/submission-guard';
 
 export default factories.createCoreController('api::comment.comment', ({ strapi }) => ({
   async create(ctx) {
     try {
-      const { answer, answerer, responsaSlug, blogSlug } = ctx.request.body.data;
+      const { answer, answerer, submissionKey: rawKey } = ctx.request.body.data;
+
+      // Validate input at the boundary: a non-string value would reach the ORM as a filter operator.
+      const parsedKey = parseSubmissionKey(rawKey);
+      if (!parsedKey.ok) return ctx.badRequest('Invalid submissionKey');
+      if (typeof answer !== 'string' || typeof answerer !== 'string') {
+        return ctx.badRequest('answer and answerer must be strings');
+      }
+      const submissionKey = parsedKey.key;
+      const parsedResponsaSlug = parseSlug(ctx.request.body.data.responsaSlug);
+      const parsedBlogSlug = parseSlug(ctx.request.body.data.blogSlug);
+      if (!parsedResponsaSlug.ok || !parsedBlogSlug.ok) return ctx.badRequest('Invalid responsaSlug or blogSlug');
+      const responsaSlug = parsedResponsaSlug.slug;
+      const blogSlug = parsedBlogSlug.slug;
 
       // Validate that either responsaSlug or blogSlug is provided, but not both
       if (!responsaSlug && !blogSlug) {
@@ -16,28 +31,6 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
 
       if (responsaSlug && blogSlug) {
         return ctx.badRequest('Cannot specify both responsaSlug and blogSlug');
-      }
-
-      // Guard against double-submission: if an identical comment was created in the
-      // last 10 seconds, return it instead of inserting a duplicate.
-      const tenSecondsAgo = new Date(Date.now() - 10000);
-      const duplicateFilters: Record<string, any> = {
-        answerer,
-        answer,
-        createdAt: { $gt: tenSecondsAgo },
-      };
-      if (responsaSlug) {
-        duplicateFilters.responsaSlug = responsaSlug;
-      } else if (blogSlug) {
-        duplicateFilters.blogSlug = blogSlug;
-      }
-
-      const existingComments = await strapi.entityService.findMany('api::comment.comment', {
-        filters: duplicateFilters,
-      }) as any[];
-
-      if (existingComments && existingComments.length > 0) {
-        return { data: existingComments[0] };
       }
 
       // Generate slug from answerer
@@ -122,12 +115,47 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
         };
       }
 
-      const comment = await strapi.entityService.create('api::comment.comment', {
-        data: commentData,
-        populate: populateData
+      // Idempotent create: concurrent duplicates, retries with the same key and identical
+      // content within 30 s all resolve to the first record (see utils/submission-guard).
+      const parentKey = responsaSlug ? `responsa:${responsaSlug}` : `blog:${blogSlug}`;
+      const { record: comment, duplicate } = await createOnce<any>({
+        scope: 'comment',
+        submissionKey,
+        contentKey: contentKeyOf([parentKey, answerer, answer]),
+        findByKey: async (key) => {
+          const found = await strapi.entityService.findMany('api::comment.comment', {
+            filters: { submissionKey: key },
+            populate: populateData,
+          }) as any[];
+          return found?.[0] ? { record: found[0], hash: found[0].submissionHash } : null;
+        },
+        findRecentByContent: async (since) => {
+          const found = await strapi.entityService.findMany('api::comment.comment', {
+            filters: {
+              answerer,
+              answer,
+              ...(responsaSlug ? { responsaSlug } : { blogSlug }),
+              createdAt: { $gt: since },
+            },
+            populate: populateData,
+          }) as any[];
+          return found?.[0] ?? null;
+        },
+        create: (hash) =>
+          strapi.entityService.create('api::comment.comment', {
+            data: { ...commentData, ...(submissionKey ? { submissionKey, submissionHash: hash } : {}) } as any,
+            populate: populateData,
+          }),
       });
 
-      // Send email notification for responsa comments
+      if (duplicate) {
+        // Duplicate submission: return the existing record, send no second notification.
+        return this.transformResponse(await this.sanitizeOutput(comment, ctx));
+      }
+
+      // Notification emails are sent in the background: awaiting SMTP here made the request slow
+      // enough for clients to time out and retry (a source of duplicate comments).
+      void (async () => {
       if (responsaSlug && contentData?.questioneerEmail && contentData?.questioneerEmail.trim()) {
         const questionLink = `${process.env.FRONTEND_URL || 'https://religousphilosophy.com/'}/responsa/${contentData.slug}`;
 
@@ -172,8 +200,12 @@ export default factories.createCoreController('api::comment.comment', ({ strapi 
         }
       }
 
-      return { data: comment };
+      })().catch((error) => console.error('Comment notification failed:', error instanceof Error ? error.message : error));
+
+      // sanitizeOutput strips private attributes (submissionKey) from the entityService result.
+      return this.transformResponse(await this.sanitizeOutput(comment, ctx));
     } catch (error) {
+      if (error instanceof KeyConflictError) return ctx.conflict(error.message);
       console.error('Error creating comment:', error instanceof Error ? error.message : error);
       throw error;
     }

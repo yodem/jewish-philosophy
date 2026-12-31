@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Comment as CommentType } from "@/types";
 import { CommentType as CommentTypeEnum, COMMENT_LABELS } from "@/constants/comments";
 import { CommentItem } from ".";
+import { dedupeById } from "@/lib/form-helpers";
 
 interface CommentsListProps {
   comments: CommentType[];
@@ -37,16 +38,18 @@ export default function CommentsList({
   };
 
   const currentLabels = COMMENT_LABELS[commentType];
+  // Never render the same record twice (draft/published rows, refresh racing a revalidated list).
+  const uniqueComments = dedupeById(comments);
 
   return (
     <div className="mt-12">
       <h2 className="text-2xl font-bold mb-6">
-        {currentLabels.sectionTitle} ({comments?.length || 0})
+        {currentLabels.sectionTitle} ({uniqueComments.length})
       </h2>
       
-      {comments && comments.length > 0 ? (
+      {uniqueComments.length > 0 ? (
         <div className="space-y-8">
-          {comments.map((comment) => (
+          {uniqueComments.map((comment) => (
             <CommentItem
               key={comment.id}
               comment={comment}

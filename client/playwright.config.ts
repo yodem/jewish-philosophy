@@ -6,6 +6,8 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
+  // formfix specs need their own mock Strapi + app servers: run with playwright.formfix.config.ts
+  testIgnore: ['**/formfix/**'],
   timeout: 30000,
   retries: 1,
   use: {
